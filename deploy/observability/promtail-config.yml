@@ -1,0 +1,44 @@
+# Promtail：通过 Docker API 发现容器，采集 stdout/stderr 并推给 Loki
+server:
+  http_listen_port: 9080
+  grpc_listen_port: 0
+  log_level: warn
+
+positions:
+  filename: /var/lib/promtail/positions.yaml
+
+clients:
+  - url: http://loki:3100/loki/api/v1/push
+
+scrape_configs:
+  - job_name: customer-service
+    docker_sd_configs:
+      - host: unix:///var/run/docker.sock
+        refresh_interval: 5s
+        # 只发现名字包含 customer-service 的容器（想采全站就删掉 filters）
+        # 注意：不能在 relabel_configs 里用 action: keep —— promtail 3.5 的 docker target
+        # 会忽略 drop 结果，仍把日志以空标签推给 Loki，必须用 Docker API 的 filters 过滤
+        filters:
+          - name: name
+            values: ['customer-service']
+    relabel_configs:
+      - source_labels: ['__meta_docker_container_name']
+        regex: '/(.*)'
+        target_label: container
+      # 这个 job 只采 customer-service，直接打静态标签（不依赖 compose label，docker run 起的也有）
+      - target_label: service
+        replacement: customer-service
+    pipeline_stages:
+      # 生产环境 nestjs-pino 每行一条 JSON：解析出 level 数字，再映射成可读字符串提为标签
+      # 注意：userId / sessionId / reqId 基数高，不要做成标签，留在日志正文里用 | json 过滤
+      - json:
+          expressions:
+            level: level
+            context: context
+      # 非 JSON 行（如容器启动报错）解析不出 level，外层 if 防止生成 <no value> 标签
+      - template:
+          source: level
+          template: '{{ if .Value }}{{ if eq .Value "20" }}debug{{ else if eq .Value "30" }}info{{ else if eq .Value "40" }}warn{{ else if eq .Value "50" }}error{{ else if eq .Value "60" }}fatal{{ else }}{{ .Value }}{{ end }}{{ end }}'
+      - labels:
+          level:
+          context:

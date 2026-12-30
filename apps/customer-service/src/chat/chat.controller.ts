@@ -70,6 +70,18 @@ export class ChatController {
       return;
     }
 
+    // 结构化日志（生产经 pino 输出 JSON 到 stdout，由 Promtail 采集进 Loki）
+    // 不记录 text 原文（可能含用户隐私），只记长度；reqId 由 pino-http 自动附带
+    this.logger.log(
+      {
+        userId,
+        sessionId,
+        textLength: text.length,
+        retry: body.retry === true,
+      },
+      '收到对话请求',
+    );
+
     // 用户关闭页面/断网时中止生成，避免继续烧 token
     const abort = new AbortController();
     let finished = false;
