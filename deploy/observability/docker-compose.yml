@@ -46,7 +46,7 @@ services:
       - ./grafana-datasource.yml:/etc/grafana/provisioning/datasources/loki.yml:ro
       - grafana-data:/var/lib/grafana
     ports:
-      - '127.0.0.1:3001:3000'
+      - '127.0.0.1:${GRAFANA_PORT:-3001}:3000'
     depends_on:
       - loki
 
